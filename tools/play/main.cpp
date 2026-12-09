@@ -19,6 +19,8 @@
 //                        can, and then the room time does not follow the music)
 //     --size WxH         window size in pixels (default 1280x720), e.g. for --screenshot
 //     --no-hud           do not draw the in-level HUD (ball counter), e.g. for --screenshot
+//     --logo W:TOP       with --screenshot: the game's logo on it, W of its width wide and TOP of its height down
+//                        (fractions; for the Steam library artwork)
 //   sh_play <game.apk> --export-art DIR
 //                        write the game's logo (logo.png) and app icon (icon.png) from the APK to DIR, then exit
 //                        (the Steam library artwork is made from these and --screenshot frames)
@@ -57,6 +59,7 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
+#include <array>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -116,6 +119,7 @@ struct Options {
     bool no_hud = false;             // --no-hud
     fs::path export_art;             // --export-art DIR
     fs::path screenshot;
+    float logo_width = 0.0f, logo_top = 0.0f;  // --logo W:TOP: the game's logo on the screenshot (fractions of it)
     struct Click {
         int frame;
         float x, y;
@@ -181,6 +185,8 @@ bool parse_args(int argc, char** argv, Options& o) {
             o.screenshot = argv[++i];
         } else if (a == "--size" && i + 1 < argc) {
             if (std::sscanf(argv[++i], "%dx%d", &o.width, &o.height) != 2 || o.width < 64 || o.height < 64) return false;
+        } else if (a == "--logo" && i + 1 < argc) {
+            if (std::sscanf(argv[++i], "%f:%f", &o.logo_width, &o.logo_top) != 2 || !(o.logo_width > 0.0f)) return false;
         } else if (a == "--no-hud") {
             o.no_hud = true;
         } else if (a == "--export-art" && i + 1 < argc) {
@@ -424,6 +430,10 @@ public:
         int w = 0, h = 0, slot = 0;
         Mat4 world, gui;
     };
+
+    // The level goes first: tearing down its rooms still reports to the player stats in records_, which is declared
+    // (and so destroyed) after level_. Found on Linux, where that write into freed memory crashed on quit.
+    ~Game() { level_.reset(); }
 
     Game(const AssetPack& pack, const Options& opt) : pack_(pack), audio_(pack), effects_(world_, rng_), display_(rng_) {
         auto read = [this](const std::string& path) { return read_asset(pack_, path); };
@@ -1828,7 +1838,22 @@ private:
     std::vector<std::uint16_t> sprite_index_;
 };
 
-bool save_screenshot(const fs::path& out, int width, int height) {
+// Bilinear RGBA8 sample at (x, y) in pixel units (clamped to the edges).
+std::array<float, 4> sample(const Image& img, float x, float y) {
+    x = std::clamp(x - 0.5f, 0.0f, float(img.width - 1)), y = std::clamp(y - 0.5f, 0.0f, float(img.height - 1));
+    const int x0 = int(x), y0 = int(y), x1 = std::min(x0 + 1, img.width - 1), y1 = std::min(y0 + 1, img.height - 1);
+    const float fx = x - float(x0), fy = y - float(y0);
+    std::array<float, 4> out{};
+    for (int c = 0; c < 4; ++c) {
+        auto at = [&](int px, int py) { return float(img.pixels[(size_t(py) * size_t(img.width) + size_t(px)) * 4 + size_t(c)]); };
+        out[size_t(c)] = (at(x0, y0) * (1 - fx) + at(x1, y0) * fx) * (1 - fy) + (at(x0, y1) * (1 - fx) + at(x1, y1) * fx) * fy;
+    }
+    return out;
+}
+
+// The window's last frame as PNG, at the --size asked for (a scaled desktop can give the window more pixels), with
+// the game's logo on it for --logo.
+bool save_screenshot(const fs::path& out, int width, int height, const Options& opt, const AssetPack& pack) {
     Image img{width, height, 4, Bytes(size_t(width) * size_t(height) * 4)};
     gl::PixelStorei(gl::PACK_ALIGNMENT, 1);
     gl::ReadPixels(0, 0, width, height, gl::RGBA, gl::UNSIGNED_BYTE, img.pixels.data());
@@ -1837,6 +1862,39 @@ bool save_screenshot(const fs::path& out, int width, int height) {
         std::swap_ranges(img.pixels.begin() + y * row, img.pixels.begin() + (y + 1) * row,
                          img.pixels.begin() + (height - 1 - y) * row);
     for (size_t i = 3; i < img.pixels.size(); i += 4) img.pixels[i] = 255;
+    if (width != opt.width || height != opt.height) {
+        Image scaled{opt.width, opt.height, 4, Bytes(size_t(opt.width) * size_t(opt.height) * 4)};
+        const float sx = float(width) / float(opt.width), sy = float(height) / float(opt.height);
+        for (int y = 0; y < opt.height; ++y)
+            for (int x = 0; x < opt.width; ++x) {
+                const auto c = sample(img, (float(x) + 0.5f) * sx, (float(y) + 0.5f) * sy);
+                for (int k = 0; k < 4; ++k)
+                    scaled.pixels[(size_t(y) * size_t(opt.width) + size_t(x)) * 4 + size_t(k)] = std::uint8_t(c[size_t(k)] + 0.5f);
+            }
+        img = std::move(scaled);
+    }
+    if (opt.logo_width > 0.0f) {
+        Image logo;
+        for (const char* name : {"menu/logo_clean.png", "menu/logo.png"})
+            if (pack.contains(std::string(name) + ".mtx")) {
+                logo = pack.read_texture(name);
+                break;
+            }
+        if (logo.width <= 0) {
+            std::fprintf(stderr, "the APK has no logo\n");
+            return false;
+        }
+        const int lw = int(float(img.width) * opt.logo_width), lh = logo.height * lw / logo.width;
+        const int left = (img.width - lw) / 2, top = int(float(img.height) * opt.logo_top);
+        const float s = float(logo.width) / float(lw);
+        for (int y = std::max(0, top); y < std::min(img.height, top + lh); ++y)
+            for (int x = std::max(0, left); x < std::min(img.width, left + lw); ++x) {
+                const auto c = sample(logo, (float(x - left) + 0.5f) * s, (float(y - top) + 0.5f) * s);
+                const float a = c[3] / 255.0f;
+                std::uint8_t* d = &img.pixels[(size_t(y) * size_t(img.width) + size_t(x)) * 4];
+                for (int k = 0; k < 3; ++k) d[k] = std::uint8_t(float(d[k]) * (1 - a) + c[size_t(k)] * a + 0.5f);
+            }
+    }
     const Bytes png = encode_png(img);
     std::ofstream f(out, std::ios::binary);
     f.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
@@ -1845,6 +1903,11 @@ bool save_screenshot(const fs::path& out, int width, int height) {
 
 int run(const Options& opt) {
     const AssetPack pack(opt.apk);
+#if !defined(_WIN32)
+    // OpenXR on Linux takes the GL context through GLX, which needs an X11 window (XWayland on a Wayland desktop).
+    // SDL_VIDEO_DRIVER in the environment still wins.
+    if (opt.vr) SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "x11");
+#endif
     if (!SDL_Init(SDL_INIT_VIDEO)) {
         std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
         return 1;
@@ -2027,7 +2090,7 @@ int run(const Options& opt) {
                 running = false;
                 if (!opt.screenshot.empty()) {
                     gl::Finish();
-                    result = save_screenshot(opt.screenshot, w, h) ? 0 : 1;
+                    result = save_screenshot(opt.screenshot, w, h, opt, pack) ? 0 : 1;
                     std::printf("wrote %s (%dx%d) after %d frames\n", opt.screenshot.string().c_str(), w, h, frames);
                 }
                 std::printf("%s\n%s\n%s\n", game.status().c_str(), game.effects_status().c_str(), game.stats_status().c_str());
@@ -2049,7 +2112,7 @@ int main(int argc, char** argv) {
     Options opt;
     if (!parse_args(argc, argv, opt)) {
         std::fprintf(stderr,
-                     "usage: %s <game.apk> [--room N] [--mode M] [--balls B] [--frames N] [--screenshot OUT.png] [--autofire K] [--mute] [--realtime] [--size WxH] [--no-hud]\n"
+                     "usage: %s <game.apk> [--room N] [--mode M] [--balls B] [--frames N] [--screenshot OUT.png] [--autofire K] [--mute] [--realtime] [--size WxH] [--no-hud] [--logo W:TOP]\n"
                      "       %s <game.apk> --export-art DIR\n",
                      argv[0], argv[0]);
         return 2;

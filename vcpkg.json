@@ -1,11 +1,14 @@
 {
   "name": "smashhit-vr",
-  "version-string": "0.4.0",
+  "version-string": "0.5.0",
   "dependencies": [
     "miniz",
     "openxr-loader",
     "pugixml",
-    "sdl3",
+    {
+      "name": "sdl3",
+      "platform": "!linux"
+    },
     "stb"
   ],
   "builtin-baseline": "b42e8ed051d17a7f95b9d2a3140c1f9296423712"

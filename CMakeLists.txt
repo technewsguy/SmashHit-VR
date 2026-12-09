@@ -16,7 +16,7 @@ find_package(miniz CONFIG REQUIRED)
 find_package(pugixml CONFIG REQUIRED)
 find_package(SDL3 CONFIG REQUIRED)
 find_package(OpenXR CONFIG REQUIRED)
-find_path(STB_INCLUDE_DIR stb_image.h REQUIRED)
+find_path(STB_INCLUDE_DIR stb_image.h PATH_SUFFIXES stb REQUIRED)
 
 # Lua 5.1.4, the exact version the game embeds (stock, double numbers). Fetched by hash at configure time
 # from lua.org, so no third-party source is kept in this repo. lua.c / luac.c / print.c are the tools.
@@ -128,10 +128,19 @@ endif()
 
 add_executable(sh_play tools/play/main.cpp tools/play/xr.cpp)
 target_include_directories(sh_play PRIVATE tools)
-target_link_libraries(sh_play PRIVATE sh_assets sh_render sh_game sh_audio sh_ui SDL3::SDL3 OpenXR::openxr_loader opengl32)
-# A windowed program (no console) named SmashHit-VR.exe, with its icon and version details.
-target_sources(sh_play PRIVATE packaging/smashhit-vr.rc)
-set_target_properties(sh_play PROPERTIES OUTPUT_NAME SmashHit-VR WIN32_EXECUTABLE ON)
+target_link_libraries(sh_play PRIVATE sh_assets sh_render sh_game sh_audio sh_ui SDL3::SDL3 OpenXR::openxr_loader)
+if(WIN32)
+  target_link_libraries(sh_play PRIVATE opengl32)
+  # A windowed program (no console) named SmashHit-VR.exe, with its icon and version details.
+  target_sources(sh_play PRIVATE packaging/smashhit-vr.rc)
+  set_target_properties(sh_play PROPERTIES OUTPUT_NAME SmashHit-VR WIN32_EXECUTABLE ON)
+else()
+  # Linux: GLX for the OpenXR session (see tools/play/xr.cpp).
+  find_package(OpenGL REQUIRED COMPONENTS OpenGL GLX)
+  find_package(X11 REQUIRED)
+  target_link_libraries(sh_play PRIVATE OpenGL::OpenGL OpenGL::GLX X11::X11)
+  set_target_properties(sh_play PROPERTIES OUTPUT_NAME SmashHit-VR)
+endif()
 
 
 enable_testing()

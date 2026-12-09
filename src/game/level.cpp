@@ -186,9 +186,10 @@ void Level::destroy_entity(phys::Entity& e) {
         for (size_t i = 0; i < powerups.size(); ++i) {
             if (powerups[i].get() != &p) continue;
             std::swap(powerups[i], powerups.back());  // the last entry takes the slot
-            powerups.pop_back();
+            powerups.pop_back();  // frees p (and e)
             break;
         }
+        return;
     }
     if (e.kind == phys::Entity::Kind::kButton) {
         world.remove_entity(e);

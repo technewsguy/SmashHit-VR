@@ -1,5 +1,9 @@
 # Build output
 /build/
+/build-linux/
+/build-linux-release/
+/build-asan/
+/build-asan-arch/
 /out/
 /vcpkg_installed/
 .vs/
@@ -12,3 +16,4 @@ CMakeUserPresets.json
 *.so
 /cache/
 /dist/
+__pycache__/

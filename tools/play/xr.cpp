@@ -2,10 +2,17 @@
 
 #include "render/gl.hpp"
 
+#if defined(_WIN32)
 #include <windows.h>
 #include <unknwn.h>
 #include <GL/gl.h>
 #define XR_USE_PLATFORM_WIN32
+#else
+// Linux: SteamVR's OpenXR takes an OpenGL context through GLX, so the window runs on X11 (XWayland under Wayland).
+#include <X11/Xlib.h>
+#include <GL/glx.h>
+#define XR_USE_PLATFORM_XLIB
+#endif
 #define XR_USE_GRAPHICS_API_OPENGL
 #include <openxr/openxr.h>
 #include <openxr/openxr_platform.h>
@@ -99,10 +106,34 @@ struct XrRig::Impl {
         if (!get_reqs) return fail(error, "xrGetOpenGLGraphicsRequirementsKHR lookup", XR_ERROR_FUNCTION_UNSUPPORTED);
         if (XrResult r = get_reqs(instance, system, &reqs); !ok(r)) return fail(error, "xrGetOpenGLGraphicsRequirementsKHR", r);
 
+#if defined(_WIN32)
         XrGraphicsBindingOpenGLWin32KHR binding{XR_TYPE_GRAPHICS_BINDING_OPENGL_WIN32_KHR};
         binding.hDC = wglGetCurrentDC();
         binding.hGLRC = wglGetCurrentContext();
         if (!binding.hDC || !binding.hGLRC) {
+#else
+        XrGraphicsBindingOpenGLXlibKHR binding{XR_TYPE_GRAPHICS_BINDING_OPENGL_XLIB_KHR};
+        binding.xDisplay = glXGetCurrentDisplay();
+        binding.glxDrawable = glXGetCurrentDrawable();
+        binding.glxContext = glXGetCurrentContext();
+        if (binding.xDisplay && binding.glxContext) {
+            // The context's framebuffer config and visual, which the runtime may use to make its own context.
+            int id = 0;
+            glXQueryContext(binding.xDisplay, binding.glxContext, GLX_FBCONFIG_ID, &id);
+            const int attrs[] = {GLX_FBCONFIG_ID, id, None};
+            int n = 0;
+            if (GLXFBConfig* cfgs = glXChooseFBConfig(binding.xDisplay, DefaultScreen(binding.xDisplay), attrs, &n)) {
+                if (n > 0) {
+                    binding.glxFBConfig = cfgs[0];
+                    int vid = 0;
+                    glXGetFBConfigAttrib(binding.xDisplay, cfgs[0], GLX_VISUAL_ID, &vid);
+                    binding.visualid = static_cast<uint32_t>(vid);
+                }
+                XFree(cfgs);
+            }
+        }
+        if (!binding.xDisplay || !binding.glxContext) {
+#endif
             error = "no current OpenGL context";
             return false;
         }
