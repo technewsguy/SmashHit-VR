@@ -20,12 +20,13 @@ int LevelMusic::Slot::decode(std::int16_t* out, int bytes) {
     return n;
 }
 
-void LevelMusic::play(std::shared_ptr<const Pcm> track, bool skip_start) {
+void LevelMusic::play(std::shared_ptr<const Pcm> track, bool skip_start, bool loop) {
     for (Slot& s : slots_) s = Slot{};
     current_ = 0, next_ready_ = false, started_ = true;
+    loop_ = loop && static_cast<bool>(track);
     Slot& s = slots_[0];
     s.track = std::move(track);
-    if (!s.track) return;
+    if (!s.track) return;  // loop_ is already false for a null track
     const int skip = static_cast<int>((skip_start ? 0.0f : 2.0f) * 2 * kRate) * 2;  // channels * seconds * rate, 16-bit
     std::vector<std::int16_t> scratch(0x800);
     for (int left = skip; left > 0;) {
@@ -34,6 +35,7 @@ void LevelMusic::play(std::shared_ptr<const Pcm> track, bool skip_start) {
         left -= n;
         if (n <= 0) break;
     }
+    loop_restart_ = s.decoded;
     s.has_data = true;
 }
 
@@ -52,6 +54,7 @@ void LevelMusic::swap() {
 void LevelMusic::stop() {
     for (Slot& s : slots_) s = Slot{};
     started_ = false;
+    loop_ = false;
 }
 
 void LevelMusic::get_data(std::int16_t* out, int bytes) {
@@ -60,6 +63,18 @@ void LevelMusic::get_data(std::int16_t* out, int bytes) {
     if (cur.has_data) {
         got = cur.decode(out, bytes);
         if (got < bytes) cur.has_data = false;
+    }
+    // A looping track (the menu's background music) restarts after its skipped start instead of running out, unless
+    // the next track is queued (then the chain behaves as usual). A track with nothing to restart from still ends.
+    if (got < bytes && loop_ && !next_ready_ && cur.track) {
+        const int total = static_cast<int>(cur.track->samples.size() * 2);
+        if (loop_restart_ < total) {
+            cur.decoded = loop_restart_;
+            cur.played = loop_restart_;
+            cur.has_data = true;
+            got += cur.decode(out + got / 2, bytes - got);
+            if (got < bytes) cur.has_data = false;
+        }
     }
     if (got < bytes) std::memset(reinterpret_cast<char*>(out) + got, 0, static_cast<size_t>(bytes - got));
 

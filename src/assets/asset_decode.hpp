@@ -51,8 +51,10 @@ struct Image {
     Bytes pixels;  // row-major, top row first
 };
 
-// Decodes a texture container to RGBA8. Kind 0 gets alpha = 255.
+// Decodes a texture container to RGBA8. Kind 0 gets alpha = 255. A plain PNG (some builds store a texture
+// under its bare name instead of a container) decodes too.
 Image decode_mtx_rgba(std::span<const std::uint8_t> file);
+Image decode_png_rgba(std::span<const std::uint8_t> file);
 Bytes encode_png(const Image& image);
 
 }  // namespace sh

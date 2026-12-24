@@ -33,6 +33,7 @@ public:
         kExplosionBreakBig = 0x15b0,    // an explosion broke shapes of total volume > 0.5
         kExplosion = 0x1b38,            // every explosion
         kShot = 0x1960,                 // a shot (Level::handleInput, not the step)
+        kWaterSplash = 0x1d10,          // water splashes (SoundBank::getSpecific by inverse mass)
         kCrash = 0x1ee8,                // the player crashing into something (Level::hitSomething)
         kLaserBall = 0x20c0,            // a laser destroying a ball (Level::processLasers)
     };
@@ -58,6 +59,8 @@ public:
     virtual ~PhysicsEvents() = default;
     // SoundBank::next: a sound from the bank, 0 for none (the engine draws from the shared rng here).
     virtual int pick_sound(Bank) { return 0; }
+    // SoundBank::getSpecific: that very index when loaded and the interval passed, else 0 for none.
+    virtual int pick_sound_specific(Bank, int /*index*/) { return 0; }
     virtual void play_sound(int /*sound*/, Vec3 /*pos*/, float /*volume*/, float /*pitch*/) {}
     virtual void play_loop(Loop, Vec3 /*pos*/, float /*volume*/) {}
     // Audio::playSound(buffer, volume, pitch): a picked sound without a position (the shot), and a fixed sound file

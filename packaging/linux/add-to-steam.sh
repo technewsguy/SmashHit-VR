@@ -1,6 +1,6 @@
 #!/bin/bash
 # Adds "Smash Hit VR" to the Steam library as a non-Steam game with "Include in VR Library" on (so it is in SteamVR's
-# library too), with artwork made from YOUR game.apk: the cover, banner and background are frames of the game rendered
+# library too), with artwork made from YOUR game_vr.apk: the cover, banner and background are frames of the game rendered
 # by SmashHit-VR with the game's own logo on them, plus the logo and the app icon. No game art ships with SmashHit-VR;
 # it is made on your PC from your APK. The Linux counterpart of add-to-steam.ps1.
 # Steam must be closed while its shortcut list is edited: this script closes Steam and starts it again.
@@ -11,7 +11,7 @@ set -euo pipefail
 name='Smash Hit VR'
 here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 exe="$here/SmashHit-VR"
-apk="$here/game.apk"
+apk="$here/game_vr.apk"
 art="${XDG_DATA_HOME:-$HOME/.local/share}/SmashHit-VR/steam-art"
 die() { echo "error: $*" >&2; exit 1; }
 
@@ -69,8 +69,8 @@ command -v python3 >/dev/null || die 'python3 is needed to edit Steam'"'"'s shor
 # 1. The artwork, from the APK: the logo and icon, then the night room of the first level as the cover (600x900),
 #    banner (920x430) and background (1920x620), with the logo on the first two.
 mkdir -p "$art"
-echo 'Making the artwork from your game.apk (a game window opens briefly a few times)...'
-"$exe" "$apk" --export-art "$art" >/dev/null || die 'Reading the logo and icon from game.apk failed.'
+echo 'Making the artwork from your game_vr.apk (a game window opens briefly a few times)...'
+"$exe" "$apk" --export-art "$art" >/dev/null || die 'Reading the logo and icon from game_vr.apk failed.'
 shot() {
     "$exe" "$apk" --room 3 --frames 300 --mute --no-hud --size "$1" ${3:+--logo "$3"} --screenshot "$art/$2" >/dev/null ||
         die "Rendering $2 failed."

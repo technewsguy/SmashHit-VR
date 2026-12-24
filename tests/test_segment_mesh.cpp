@@ -1,5 +1,6 @@
 // Tests for the segment mesh parser using synthetic meshes built here.
 
+#include "modded/modded_mesh.hpp"
 #include "assets/segment_mesh.hpp"
 
 #include <cstdio>
@@ -111,12 +112,42 @@ void test_index_limit() {
     CHECK(m.dropped_triangles == 1);
 }
 
+// The modded builds' variant: the count is the number of indices, not of triangles.
+Bytes make_mesh_index_count(int quads) {
+    Bytes b = make_mesh(quads);
+    const size_t count_at = 4 + size_t(quads * 4) * 24;
+    const std::uint32_t indices = static_cast<std::uint32_t>(quads * 6);
+    for (int i = 0; i < 4; ++i) b[count_at + i] = static_cast<std::uint8_t>(indices >> (8 * i));
+    return b;
+}
+
+void test_modded_index_count() {
+    CHECK(throws([&] { sh::parse_segment_mesh(make_mesh_index_count(3)); }));
+    const auto m = sh::parse_segment_mesh_any(make_mesh_index_count(3));
+    CHECK(m.vertices.size() == 12);
+    CHECK(m.indices.size() == 18);
+    CHECK(m.indices[6] == 4 && m.indices[11] == 7);
+    // The vanilla layout still parses through the same entry point.
+    const auto v = sh::parse_segment_mesh_any(make_mesh(2));
+    CHECK(v.vertices.size() == 8 && v.indices.size() == 12);
+    // A trailer past the indices (some modded meshes carry one) is not mesh data.
+    Bytes trailed = make_mesh_index_count(2);
+    trailed.insert(trailed.end(), {0x4d, 0x42, 0, 0, 1, 2, 3});
+    const auto t = sh::parse_segment_mesh_any(trailed);
+    CHECK(t.indices.size() == 12);
+    // A count that is not a whole number of triangles stays an error.
+    Bytes bad = make_mesh_index_count(1);
+    bad[4 + 4 * 24] = 7;
+    CHECK(throws([&] { sh::parse_segment_mesh_any(bad); }));
+}
+
 }  // namespace
 
 int main() {
     test_parse();
     test_errors();
     test_index_limit();
+    test_modded_index_count();
     if (g_failures) {
         std::fprintf(stderr, "%d check(s) failed\n", g_failures);
         return 1;

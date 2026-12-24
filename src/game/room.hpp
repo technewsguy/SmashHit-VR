@@ -39,6 +39,8 @@ struct RoomContext {
     std::function<void(phys::Entity&)> destroy_other;
     // Room::createPowerUp (Level::create(1)): a segment's power-up of that type name at pos, owned by the obstacle.
     std::function<void(const std::string& type, phys::Vec3 pos, Obstacle& owner)> create_powerup;
+    // Level::create(3): a segment's water sheet at pos (half extents, grid counts), owned by the obstacle.
+    std::function<void(phys::Vec3 pos, float half_x, float half_z, int cols, int rows, Obstacle& owner)> create_water;
     void destroy_entity(phys::Entity& e);
 };
 
@@ -64,7 +66,7 @@ public:
     // Room::createSegment: segments/<name>.xml ("#SEGMENT#": the test segment) placed at room z offset `z`
     // (mgSegment passes -length so far). Its boxes become shapes of the room body, its obstacles (that pass the
     // difficulty and player-mode filters) obstacle definitions; returns the segment's size z (0 if it does not
-    // load). Power-ups, decals, water and the render geometry are not built yet.
+    // load). Power-ups and decals are built too; water is not built yet.
     float create_segment(const std::string& name, float z);
 
     struct ObstacleDef {  // +0x8c: 0x5c bytes each

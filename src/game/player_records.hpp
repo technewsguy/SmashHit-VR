@@ -1,8 +1,9 @@
 #pragma once
 
-// The player's checkpoint records (Player +0x3d4 / +0x4a4, per mode): for each of the
-// 12 checkpoints, the most balls held on reaching it and the best streak then. Starting a level at a checkpoint takes
+// The player's checkpoint records (Player +0x3d4 / +0x4a4, per mode): for each checkpoint,
+// the most balls held on reaching it and the best streak then. Starting a level at a checkpoint takes
 // those back. Stored in our own text format (the original's encrypted save is not read or written).
+// However many levels the build's campaign has, that many checkpoints (the VR build's twelve are not a cap).
 
 #include <map>
 #include <string>
@@ -32,9 +33,8 @@ struct PlayerStats {
 };
 
 struct PlayerRecords {
-    static constexpr int kModes = 4, kCheckpoints = 13;
-    int balls[kModes][kCheckpoints] = {};
-    int streak[kModes][kCheckpoints] = {};
+    static constexpr int kModes = 6;  // training, classic, expert, zen, versus, coop
+    std::map<int, std::pair<int, int>> checkpoints[kModes];  // checkpoint -> (balls, streak), reached ones only
     int best_score[kModes] = {};  // the menu's overall high score (unverified: what mgGetHighScore() returns)
     // Ours: how VR aims. kHand: the hand, with a reticle; kHead: the head, with a reticle; kGearVr: the head with no
     // reticle, as the Gear VR original played.
@@ -44,11 +44,11 @@ struct PlayerRecords {
     PlayerStats stats[kModes];
     int current_mode = 1;  // Player +0x63c, kept by Player::save (unverified); "game.mode" changes it
 
-    // Player::getHighScore / getHighScoreStreak: checkpoints 1..12, else 0.
+    // Player::getHighScore / getHighScoreStreak: the saved pair for a checkpoint (0, 0 when never reached).
     std::pair<int, int> high_score(int mode, int checkpoint) const;
     // Player::reportCheckpoint: keeps the larger ball count and streak.
     void report_checkpoint(int mode, int checkpoint, int ball_count, int streak_count);
-    // Player::loadCheckpoint: the starting balls and streak (25 and 0 outside 1..12).
+    // Player::loadCheckpoint: the starting balls and streak (25 and 0 for checkpoint 0).
     void load_checkpoint(int mode, int checkpoint, int& ball_count, int& streak_count) const;
     void report_score(int mode, int score);
 

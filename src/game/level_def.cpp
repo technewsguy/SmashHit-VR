@@ -23,7 +23,7 @@ void load_level(std::vector<RoomDef>& rooms, int level, const std::string& xml, 
             if (def.type.find("boss") == std::string::npos || options.allow_boss) rooms.push_back(std::move(def));
         }
     }
-    if (options.campaign && total != 1000 && level < 12) {
+    if (options.campaign && total != 1000) {
         const float scale = 1000.0f / static_cast<float>(total);
         int sum = 0;
         for (size_t i = first; i < rooms.size(); ++i) {
@@ -40,14 +40,16 @@ Campaign load_campaign(const ReadAsset& read, int start_level, bool allow_boss) 
     if (!game) return out;
     pugi::xml_document doc;
     if (!doc.load_buffer(game->data(), game->size())) return out;
-    const LevelLoadOptions options{true, allow_boss};
     int index = 0;
     for (const pugi::xml_node levels : doc.document_element().children("levels")) {
         for (const pugi::xml_node level : levels.children("level")) {
-            const std::optional<std::string> text = read(std::string("levels/") + level.attribute("name").value() + ".xml");
+            const std::string name = level.attribute("name").value();
+            const std::optional<std::string> text = read(std::string("levels/") + name + ".xml");
             if (!text) return out;
             if (index == start_level) out.start_room = static_cast<int>(out.rooms.size());
-            load_level(out.rooms, index, *text, options);
+            // Every campaign level but the endless ones rescales to 1000 (the original stopped at the twelfth
+            // because its campaign had twelve; a build with more levels rescales those too).
+            load_level(out.rooms, index, *text, LevelLoadOptions{name != "endless", allow_boss});
             ++index;
         }
     }

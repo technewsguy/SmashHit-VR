@@ -1,12 +1,12 @@
 #!/bin/bash
-# Adds "Smash Hit VR" to the desktop's application menu, with the game's icon from YOUR game.apk. It starts in your
+# Adds "Smash Hit VR" to the desktop's application menu, with the game's icon from YOUR game_vr.apk. It starts in your
 # headset when a VR runtime is ready, else in a window; right-click it for "Play in a window".
 # Usage: ./add-to-menu.sh             add or update the entry
 #        ./add-to-menu.sh --remove    remove it
 set -euo pipefail
 here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 exe="$here/SmashHit-VR"
-apk="$here/game.apk"
+apk="$here/game_vr.apk"
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
 icon="$data/SmashHit-VR/icon.png"
 desktop="$data/applications/smashhit-vr.desktop"
@@ -22,7 +22,7 @@ fi
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-"$exe" "$apk" --export-art "$tmp" >/dev/null || die 'Reading the icon from game.apk failed.'
+"$exe" "$apk" --export-art "$tmp" >/dev/null || die 'Reading the icon from game_vr.apk failed.'
 mkdir -p "$(dirname "$icon")" "$(dirname "$desktop")"
 cp -f "$tmp/icon.png" "$icon"
 

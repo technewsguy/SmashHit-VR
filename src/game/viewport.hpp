@@ -24,14 +24,18 @@ phys::Vec3 quat_base(phys::Quat q, int i);
 
 class Viewport {
 public:
-    enum Mode { kPixel = 0, kPixelFlipped = 1, kOrtho = 2, k2D = 3, k3D = 4 };
+    enum Mode { kPixel = 0, kPixelFlipped = 1, kOrtho = 2, k2D = 3, k3D = 4, kOffAxis = 5 };
 
     void init(int ax0, int ay0, int ax1, int ay1) { set_bounds(ax0, ay0, ax1, ay1); }  // QiViewport::init
     void set_bounds(int ax0, int ay0, int ax1, int ay1);                        // QiViewport::setBounds
+    void set_mode_pixel(float a, float b);          // QiViewport::setModePixel (args land in the +0x24/+0x28 slots)
+    void set_mode_pixel_flipped(float a, float b);  // QiViewport::setModePixelFlipped
+    void set_mode_ortho();                          // QiViewport::setModeOrtho
+    void set_mode_2d(float half_width, float near_plane, float far_plane);  // QiViewport::setMode2D
     void set_mode_3d(float fov_degrees, float near_plane, float far_plane);     // QiViewport::setMode3D
     void set_camera_pos(phys::Vec3 p);                                          // QiViewport::setCameraPos
     void set_camera_rot(phys::Quat q);                                          // QiViewport::setCameraRot
-    void update_projection();  // QiViewport::updateProjection (the perspective case; others are not ported)
+    void update_projection();  // QiViewport::updateProjection (all modes but off-axis, which setModeOffAxis builds)
     void update_modelview();   // QiViewport::updateModelview
     // QiViewport::translate / rotate / scale: the modelview times that transform (applied before it).
     void translate(phys::Vec3 t);

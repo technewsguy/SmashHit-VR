@@ -23,6 +23,9 @@ Level::Level(GameIO& io, RoomContext& ctx, Scoring& scoring, phys::PhysicsEvents
     : rooms(std::move(defs)), campaign(is_campaign), io_(&io), ctx_(&ctx), scoring_(&scoring), events_(&events) {
     ctx.destroy_other = [this](phys::Entity& e) { destroy_entity(e); };
     ctx.create_powerup = [this](const std::string& type, phys::Vec3 pos, Obstacle& owner) { create_powerup(type, pos, owner); };
+    ctx.create_water = [this](phys::Vec3 pos, float hx, float hz, int cols, int rows, Obstacle& owner) {
+        create_water(pos, hx, hz, cols, rows, owner);
+    };
     ctx.level->get_property = [this](const std::string& k) { return get_property(k); };
     ctx.level->set_property = [this](const std::string& k, const std::string& v) { set_property(k, v); };
     ctx.level->add_laser = [this](phys::Vec3 from, phys::Vec3 dir) { add_laser(from, dir); };
@@ -32,6 +35,8 @@ Level::Level(GameIO& io, RoomContext& ctx, Scoring& scoring, phys::PhysicsEvents
     ctx.level->create_button = [this](phys::Vec3 p, std::vector<phys::Entity*>* list, const void* owner) {
         return create_button(p, list, owner);
     };
+    ctx.level->create_powerup = [this](const std::string& type, phys::Vec3 p, std::vector<phys::Entity*>* list,
+                                       const void* owner) { create_powerup(type, p, list, owner); };
     ctx.level->beat = [this](const script::ScriptRoom& r, float x) {  // Room::getBeat: two beats a second
         float t = io_->music_sync ? io_->music_location : static_cast<const Room&>(r).room_time(sim_time);
         t = t + x * time_scale;
@@ -48,10 +53,12 @@ Level::~Level() {
     while (!buttons.empty()) destroy_entity(*buttons.front());
     ctx_->destroy_other = nullptr;
     ctx_->create_powerup = nullptr;
+    ctx_->create_water = nullptr;
     ctx_->level->get_property = nullptr;
     ctx_->level->set_property = nullptr;
     ctx_->level->beat = nullptr;
     ctx_->level->create_button = nullptr;
+    ctx_->level->create_powerup = nullptr;
     ctx_->level->add_laser = nullptr;
     ctx_->level->smoke = nullptr;
 }
@@ -112,8 +119,19 @@ std::unique_ptr<Room> Level::make_room(const RoomDef& def, float start) {
     return std::make_unique<Room>(*ctx_, def.type, def.params, start);
 }
 
+int Level::next_room_index() const {
+    const int last = static_cast<int>(rooms.size()) - 1;
+    if (room_index + 1 < static_cast<int>(rooms.size())) return room_index + 1;
+    // At the very last room: an endless level loops back to its first room instead of repeating the last
+    // one forever (the original clamped here too, but its campaign lists endless three times over).
+    if (rooms.empty() || rooms.back().type.find("endless") == std::string::npos) return last;
+    int index = room_index;
+    while (index > 0 && rooms[static_cast<size_t>(index - 1)].level == rooms[static_cast<size_t>(room_index)].level) --index;
+    return index;
+}
+
 void Level::load_next_room() {
-    const int index = std::min(room_index + 1, static_cast<int>(rooms.size()) - 1);
+    const int index = next_room_index();
     next = make_room(rooms[static_cast<size_t>(index)], current->length + current->start);
     log("setNextLevelMusic " + music_path(*next));
     next->def_index = index;
@@ -137,7 +155,12 @@ void Level::enter_room(Room& room) {
     if (i + 1 < rooms.size() && rooms[i].level != rooms[i + 1].level) room.level_boundary = true;
     if (!campaign || scripted_move) log("clearQuickSave");
     else quicksave_in = 3;
-    room_time = 0;
+    // Keep one frame of travel across the hand-off: seed room_time so the follow error keeps its incoming
+    // -speed * dt instead of restarting at 0 (which dipped and re-accelerated the camera for ~1 s per room).
+    const float seeded = speed > 0.0f && room_pace > 0.0f
+                             ? (room.z_to_room(camera.z) + speed * io_->dt) / (0.03125f * room_pace)
+                             : 0.0f;
+    room_time = seeded > 0.0f ? seeded : 0.0f;
     if (campaign && !scripted_move) io_->spec = std::to_string(rooms[static_cast<size_t>(room_index)].level);
     f2a0 = 0;
 }
@@ -151,6 +174,7 @@ void Level::reset() {
     if (debris) debris->clear();
     events_->clear_particles();
     properties.set("egg", "0");
+    log("stopBossLoop");  // a restart/scroll must not leave the old room's boss loop playing over the new one
     current = make_room(rooms[static_cast<size_t>(room_index)], 0.0f);
     current->def_index = room_index;
     camera = {0, 1, 0};
@@ -166,9 +190,10 @@ void Level::reset() {
     end_t = 0, end_transition = false, room_pace = 0, pain = 0, quicksave_in = 0, dist_ach = 0, endless = false;
     streak_dist_ach = 0, stat_streak = 0, stat_balls = 0, stat_frames = 0;
     scoring_->first_scores = 0;
+    speed = 0, f2a4 = 0;  // enter_room seeds room_time from speed: a fresh run starts at 0
     enter_room(*current);
     io_->audio_e8 = 1;
-    f29c = 0, speed = 0, f2a4 = 0;
+    f29c = 0;
     scoring_->saved_streak = 0;
 }
 
@@ -200,18 +225,31 @@ void Level::destroy_entity(phys::Entity& e) {
             break;
         }
     }
+    if (e.kind == phys::Entity::Kind::kWater) {
+        world.remove_entity(e);
+        for (size_t i = 0; i < waters.size(); ++i) {
+            if (waters[i].get() != &e) continue;
+            std::swap(waters[i], waters.back());  // the last entry takes the slot
+            waters.pop_back();
+            break;
+        }
+    }
 }
 
 void Level::create_powerup(const std::string& type, phys::Vec3 pos, Obstacle& owner) {
+    create_powerup(type, pos, &owner.entities, &owner);
+}
+
+void Level::create_powerup(const std::string& type, phys::Vec3 pos, std::vector<phys::Entity*>* owner_list,
+                           const void* owner) {
     powerups.push_back(std::make_unique<Powerup>());
     Powerup& p = *powerups.back();
     ctx_->world->add_entity(p);
     const int t = Powerup::type_id(type);
     if (t >= 0) p.set_type(t);
     p.position = pos, p.rotation = {0, 0, 0, 1};
-    p.near_despawn = &owner;  // Entity::setObstacle
-    p.obstacle_list = &owner.entities;
-    owner.entities.push_back(&p);
+    p.near_despawn = owner;  // Entity::setObstacle
+    if (owner_list) p.obstacle_list = owner_list, owner_list->push_back(&p);
 }
 
 void Level::activate_powerup(int type) {
@@ -230,6 +268,21 @@ void Level::pick_up(Powerup& p) {
     p.picked = true;
     if (p.type != Powerup::kBarrel) activate_powerup(p.type);
     else events_->explosion(nullptr, p.position, 20.0f);
+}
+
+void Level::create_water(phys::Vec3 pos, float hx, float hz, int cols, int rows, Obstacle& owner) {
+    waters.push_back(std::make_unique<Water>());
+    Water& w = *waters.back();
+    ctx_->world->add_entity(w);
+    w.position = pos, w.rotation = {0, 0, 0, 1};
+    w.init(hx, hz, cols, rows);
+    w.near_despawn = &owner;  // Entity::setObstacle
+    w.obstacle_list = &owner.entities;
+    owner.entities.push_back(&w);
+}
+
+void Level::update_water(Water& w) {
+    w.update(*ctx_->world, *events_, *ctx_->rng, time_scale, sim_time, io_->dt);
 }
 
 void Level::update_powerup(Powerup& p) {
@@ -428,7 +481,7 @@ void Level::shoot(phys::Vec3 direction, float ball_speed, bool armed) {
         b.shapes[0]->material.density = 10.0f;
     }
     const phys::Vec3 g = phys::level_gravity(&current->gravity, camera_roll);  // Level::getGravity
-    const float c = 0.01f;
+    const float c = 0.01f;  // Level::shoot's literal pool (100.0, 0.01, 0.4), read from the original .so
     phys::Vec3 v{ball_speed * (direction.x - g.x * c), ball_speed * (direction.y - g.y * c),
                  ball_speed * (direction.z - g.z * c)};
     if (speed > 0.0f) {  // minus the camera's own motion along +z
@@ -631,8 +684,15 @@ void Level::update() {
         step = -(speed * dt);
     };
     if (!game_over) {
-        if (io.music_sync && !io.editor_flag) room_time = room_time * 0.9f + io.music_location * 0.1f;
-        else room_time = room_time + dt * scale;
+        // Chase the music clock at most ~realtime per frame (shrunk by the no-balls fade): after a boss the
+        // new track skips 2 s, and chasing that gap at 0.9/0.1 would surge the camera ~1 s into the checkpoint.
+        if (io.music_sync && !io.editor_flag) {
+            const float cap = 1.05f * dt * (1.0f - fade);
+            const float want = (io.music_location - room_time) * 0.1f;
+            room_time = room_time + std::clamp(want, -cap, cap);
+        } else {
+            room_time = room_time + dt * scale;
+        }
         float pace_base;
         if (boss) {
             room_time = f2a0;
@@ -753,9 +813,11 @@ void Level::update() {
             f2a4 = boss ? 1.0f : 0.0f;
             current.reset();
             current = std::move(next);
-            room_index = std::min(room_index + 1, static_cast<int>(rooms.size()) - 1);
+            room_index = current->def_index;
             enter_room(*current);
-            if (!io.music_swap) log("playLevelMusic " + music_path(*current) + " 0");
+            // After a boss the level-music channel was stopped (or may never have been, on a long-range kill):
+            // always restart the next room's track instead of swapping whatever was still "playing".
+            if (boss || !io.music_swap) log("playLevelMusic " + music_path(*current) + " 0");
             else log("swapLevelMusic");
         }
     }
@@ -781,6 +843,7 @@ void Level::update() {
         if (e->kind == phys::Entity::Kind::kBody) static_cast<phys::RigidBody*>(e)->tick_age();  // Body::update
         else if (e->kind == phys::Entity::Kind::kPowerup) update_powerup(*static_cast<Powerup*>(e));
         else if (e->kind == phys::Entity::Kind::kButton) update_button(*static_cast<phys::ButtonEntity*>(e));
+        else if (e->kind == phys::Entity::Kind::kWater) update_water(*static_cast<Water*>(e));
         if (!e->near_despawn && camera.z < e->bounds_min.z - 25.0f) {
             destroy_entity(*e);
             --i;
@@ -879,8 +942,9 @@ void Level::update() {
         }
     }
 
-    // Boss music and the boss loop of the camera.
-    if (boss) {
+    // Boss music and the boss loop of the camera. Re-check the room type: on a hand-off frame `boss` is
+    // still true for the room left, but `current` is the next room (this must not stopChannel its new track).
+    if (current->type.find("boss") != std::string::npos) {
         bool live_boss = false, close = false;
         for (const Room::ObstacleDef& def : current->obstacle_defs) {
             if (!def.live) continue;
@@ -903,7 +967,11 @@ void Level::update() {
                     log("setNextBossLoop music/boss_loop0.ogg 0");
                 }
             } else if (io.boss_loop_playing) {
-                log("setNextBossLoop music/boss_end.ogg 1");
+                // Only on first switching to boss_end (a long-range kill may not have stopped the level track).
+                if (io.boss_file.find("boss_end") == std::string::npos) {
+                    log("setNextBossLoop music/boss_end.ogg 1");
+                    log("stopChannel");
+                }
             }
         }
         if (close) {

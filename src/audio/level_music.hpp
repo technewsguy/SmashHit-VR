@@ -14,8 +14,8 @@ namespace sh::audio {
 class LevelMusic {
 public:
     // Audio::playLevelMusic(name, skip_start = false): a fresh stream on slot 0; without skip_start the first two
-    // seconds are decoded and counted as played (the Level always passes false).
-    void play(std::shared_ptr<const Pcm> track, bool skip_start = false);
+    // seconds are decoded and counted as played (the Level always passes false). With loop it restarts instead.
+    void play(std::shared_ptr<const Pcm> track, bool skip_start = false, bool loop = false);
     void set_next(std::shared_ptr<const Pcm> track);  // Audio::setNextLevelMusic: the other slot, queued
     void swap();                                       // Audio::swapLevelMusic: the other slot becomes current
     void stop();
@@ -37,6 +37,8 @@ private:
     int current_ = 0;        // +4
     bool next_ready_ = false;  // +8
     bool started_ = false;
+    bool loop_ = false;      // restart the current track at loop_restart_ instead of running out
+    int loop_restart_ = 0;   // bytes: just after the skipped start
 };
 
 }  // namespace sh::audio

@@ -384,7 +384,7 @@ void entity_sprites(const Level& level, const phys::PhysicsWorld& world, phys::Q
         add_reflection(discs, cam, b->position, display_rotation, 0.11f, tint);
         const phys::Vec3 ax = phys::qi_rotate(display_rotation, {1, 0, 0}), ay = phys::qi_rotate(display_rotation, {0, 1, 0});
         const float white[4] = {1, 1, 1, 1};
-        sprite_cell(0, uv);
+        sprite_cell(level.ball_sprite_cell, uv);
         append_quad(cam, b->position, ax, ay, 0.11f, 0.11f, uv, white, 1.0f, sprites);
     }
     // Power-ups (Level +0x12c) not yet picked up.
@@ -401,6 +401,7 @@ void entity_sprites(const Level& level, const phys::PhysicsWorld& world, phys::Q
         case Powerup::kSlowMotion: cell = 4; break;
         case Powerup::kBalls: cell = 5; break;
         case Powerup::kBarrel: cell = 7; break;
+        case Powerup::kHoming: cell = 0; break;  // the custom power-up's cell (a modded sheet's icon there)
         default: break;
         }
         phys::Vec3 pos = p.position;
@@ -458,6 +459,29 @@ void decal_sprites(const Room& room, phys::Vec3 camera, int player_mode, std::ve
         append_quad(camera, pos, phys::qi_rotate(q, {1, 0, 0}), phys::qi_rotate(q, {0, 1, 0}), d.size[0], d.size[1], uv,
                     color, d.blend, d.cell < 0 ? doors : sprites);
     }
+}
+
+void body_decals(const Room& room, phys::Vec3 camera, std::vector<SpriteVertex>& sprites) {
+    static const float white[4] = {1, 1, 1, 1};
+    float uv[4][2];
+    const auto draw = [&](const script::ObstacleState& st) {
+        for (const script::BodyDecal& d : st.decals) {
+            if (d.cell < 0) continue;
+            sprite_cell(d.cell, uv);
+            // Resolve against the body's current pose (the original adds the sprite at render time); the stored
+            // snapshot is one physics step old and trails the body into its own glass.
+            phys::Vec3 pos = d.pos;
+            phys::Quat rot = d.rot;
+            if (d.body && d.body->alive) {
+                pos = phys::qi_transform(d.body->position, d.body->rotation, d.local_pos);
+                rot = phys::qi_mul(d.body->rotation, d.local_rot);
+            }
+            append_quad(camera, pos, phys::qi_rotate(rot, {1, 0, 0}), phys::qi_rotate(rot, {0, 1, 0}),
+                        d.size[0], d.size[1], uv, white, 1.0f, sprites);
+        }
+    };
+    if (room.room_obstacle) draw(room.room_obstacle->state);
+    for (const auto& o : room.obstacles) draw(o->state);
 }
 
 void obstacle_score_sprites(const Room& room, const phys::PhysicsWorld& world, phys::Vec3 cam, float level_time,

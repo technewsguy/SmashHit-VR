@@ -291,10 +291,23 @@ float Room::create_segment(const std::string& name, float z) {
                 phys::Vec3 pos = power.as_vec3("pos");
                 pos.z = pos.z + z;
                 const std::string power_type = power.get("type");
-                if (power_type == "multiball" || power_type == "balls") continue;
                 // Into level space through the room body's pose (QiTransform3::toParentPoint).
                 if (ctx_->create_powerup)
                     ctx_->create_powerup(power_type, phys::qi_transform(body->position, body->rotation, pos), *room_obstacle);
+            } else if (kind == "water") {
+                PropertyBag water(schemas.water);
+                water.load(node, ctx_->templates);
+                phys::Vec3 pos = water.as_vec3("pos");
+                pos.z = pos.z + z;
+                // Level::create(3) at the room body's position + pos (no rotation: the sheet is axis-aligned).
+                if (ctx_->create_water) {
+                    const std::string size = water.get("size");
+                    const std::string resolution = water.get("resolution");
+                    ctx_->create_water({body->position.x + pos.x, body->position.y + pos.y, body->position.z + pos.z},
+                                       to_float(get_word(size, 0)), to_float(get_word(size, 1)),
+                                       static_cast<int>(std::floor(to_float(get_word(resolution, 0)))),
+                                       static_cast<int>(std::floor(to_float(get_word(resolution, 1)))), *room_obstacle);
+                }
             } else if (kind == "decal") {
                 // Render data only (skipped on "low" graphics, which the port does not have).
                 PropertyBag decal(schemas.decal);
@@ -312,7 +325,6 @@ float Room::create_segment(const std::string& name, float z) {
                 d.rot = decal.as_quat("rot");
                 decals.push_back(d);
             }
-            // water: not yet.
         }
         SegmentRecord record;
         record.z = z;

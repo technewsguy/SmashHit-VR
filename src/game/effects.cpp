@@ -92,6 +92,13 @@ int Effects::pick_sound(Bank b) {
     return i < 0 ? 0 : static_cast<int>(b) * 16 + i + 1;
 }
 
+int Effects::pick_sound_specific(Bank b, int index) {
+    SoundBank* bank = banks.find(static_cast<int>(b));
+    if (!bank || !level_) return 0;
+    const int i = bank->specific(index, level_->io().frame, level_->io().dt);
+    return i < 0 ? 0 : static_cast<int>(b) * 16 + i + 1;
+}
+
 std::string Effects::sound_path(int sound) const {
     const SoundBankInfo* info = banks.info((sound - 1) / 16);
     return info ? std::string(info->prefix) + std::to_string((sound - 1) % 16) + ".ogg" : std::string();

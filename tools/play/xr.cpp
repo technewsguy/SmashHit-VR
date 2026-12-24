@@ -173,8 +173,15 @@ struct XrRig::Impl {
         if (!format && !formats.empty()) format = formats.front();
         for (int e = 0; e < 2; ++e) {
             Eye& eye = eyes[e];
-            eye.width = static_cast<int>(cfg[static_cast<size_t>(e)].recommendedImageRectWidth);
-            eye.height = static_cast<int>(cfg[static_cast<size_t>(e)].recommendedImageRectHeight);
+            // The original renders its eye buffers at 1.4x the recommended size (VrApi property 0x82, factor
+            // 0x3fb33333 read from its .so); OpenXR has no such switch, so scale here, clamped to the maximum.
+            const XrViewConfigurationView& vcfg = cfg[static_cast<size_t>(e)];
+            auto scaled = [](uint32_t recommended, uint32_t maximum) {
+                const uint32_t want = static_cast<uint32_t>(static_cast<float>(recommended) * 1.4f);
+                return maximum != 0 && want > maximum ? maximum : (want < recommended ? recommended : want);
+            };
+            eye.width = static_cast<int>(scaled(vcfg.recommendedImageRectWidth, vcfg.maxImageRectWidth));
+            eye.height = static_cast<int>(scaled(vcfg.recommendedImageRectHeight, vcfg.maxImageRectHeight));
             XrSwapchainCreateInfo ci{XR_TYPE_SWAPCHAIN_CREATE_INFO};
             ci.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
             ci.format = format;

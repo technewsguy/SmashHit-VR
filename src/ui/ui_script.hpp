@@ -32,11 +32,21 @@ struct UiEnv {
     // Player::getHighScore for a checkpoint (the second value is the best streak there); -1: the overall high score.
     std::function<std::pair<int, int>(int checkpoint)> high_score;
     std::function<void(const std::string& path, float volume, float pitch)> play_sound;
+    float* camera_shake = nullptr;  // Display +0x8cc (mgCameraShake)
+    std::function<void(int)> set_player_mode;  // Player::setMode (mgSetMode)
+    // Display::worldToGui for mgGetScreenCoord: a world point to GUI coordinates.
+    std::function<std::pair<float, float>(float x, float y, float z)> world_to_gui;
     std::function<bool(const std::string& path)> asset_exists;  // for sounds named beside the script
     std::function<void()> select_sound;  // GuiBox::select plays the next sound of the UI select bank
     float visible_top = 192, visible_bottom = 1344, visible_left = 0, visible_right = 2048;
     // The whole output in GUI units, for mgFullScreenColor (on the PC the window is wider than the layout square).
     float screen_left = 0, screen_right = 2048;
+    // Flat GUI plane: mgSetZ's depth and turn are ignored (z = 0) and the VR carousel's X is unwrapped to arc
+    // length (see point3). Off (VR): batches carry true GUI depth, as Visual::getTransform builds it.
+    bool flat_menu = false;
+    // The eye in GUI space (x, y, z toward the viewer from the z = 0 plane): a 3D point projects onto that plane
+    // from here for picking. The VR tool sets it to (1024, 768, distance / scale).
+    float eye_x = 1024.0f, eye_y = 768.0f, eye_z = 2500.0f;
 };
 
 // The pointer in GUI coordinates (the mouse, or the first touch).
@@ -63,7 +73,7 @@ private:
 };
 
 struct UiVertex {
-    float x, y, u, v;
+    float x, y, z, u, v;  // GUI space; z is mgSetZ depth toward the viewer (0 on a flat plane / fullscreen)
     float color[4];
 };
 // Triangles with one texture ("" for a solid colour); font batches take their alpha from the texture. A clip rectangle
@@ -75,6 +85,10 @@ struct UiBatch {
     std::optional<std::array<float, 4>> clip;
     std::vector<UiVertex> vertices;
     bool menu_mesh = false;
+    bool menu_grid = false;  // mgDrawMenuMesh's sibling: Menu::drawGrid's floor lines in the world viewport
+    // A head-locked overlay (mgFullScreenColor, the VR reticle): drawn with an identity matrix, not on the GUI
+    // plane. Without a texture only color[4] is used (a solid triangle); with one, positions/uvs are NDC corners.
+    bool fullscreen = false;
 };
 
 class UiScript {
@@ -146,12 +160,15 @@ private:
     Visual* visual(int handle);
     std::string resolve(const std::string& name) const;
     const BitmapFont* font(const std::string& name, bool numbers);
-    Affine local_transform(const Visual& v) const;  // pos * rot * scale * -origin
-    void box_corners(const Affine& m, float x0, float y0, float x1, float y1, float out[4][2]) const;
+    Affine local_transform(const Visual& v) const;  // pos * rot * scale * -origin (the canvas stack's 2D form)
+    // Visual::getTransform for one point, in GUI space: stack * (T(pos, depth) * Ry(depth_angle) * Rz * scale * -origin).
+    void point3(const Visual& v, float px, float py, float out[3]) const;
+    void box_corners3(const Visual& v, float x0, float y0, float x1, float y1, float out[4][3]) const;
     void stack_color(const Visual& v, float out[4]) const;
-    void emit(const std::string& texture, bool font, const float corners[4][2], const float uv[4][2], const float color[4]);
+    void emit(const std::string& texture, bool font, const float corners[4][3], const float uv[4][2], const float color[4]);
     void draw_visual(Visual& v);
-    void draw_ui(Visual& v, const Affine& m, const float color[4]);
+    void draw_visual_border(Visual& v);  // Script::Image::drawBorder: the texture tiled over the visual's bounds
+    void draw_ui(Visual& v, const float color[4]);
     void draw_pie(const Visual& v, float fraction);
     void push_canvas(Visual& canvas);
     void pop_canvas();
@@ -173,6 +190,7 @@ private:
     };
     std::vector<Delayed> delayed_;
     std::map<std::string, std::unique_ptr<BitmapFont>> fonts_;
+    std::map<std::string, double> db_;  // a modded build's knDb* counters (knInclude shares this script's state)
     std::vector<std::pair<float, float>> touches_;
     UiPointer pointer_;
     std::vector<UiBatch> batches_;

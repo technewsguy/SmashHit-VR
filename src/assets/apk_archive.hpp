@@ -22,6 +22,8 @@ public:
     ~ApkArchive();
     ApkArchive(const ApkArchive&) = delete;
     ApkArchive& operator=(const ApkArchive&) = delete;
+    ApkArchive(ApkArchive&&);  // defined in the .cpp, where Impl is complete
+    ApkArchive& operator=(ApkArchive&&);
 
     // Files only; directory entries are skipped.
     const std::vector<Entry>& entries() const { return entries_; }

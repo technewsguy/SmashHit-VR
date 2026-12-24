@@ -42,6 +42,7 @@ public:
 
     // A sound id: 0 for none, else bank offset * 16 + file index + 1.
     int pick_sound(Bank b) override;
+    int pick_sound_specific(Bank b, int index) override;
     void play_sound(int sound, phys::Vec3 pos, float volume, float pitch) override;
     void play_sound_flat(int sound, float volume, float pitch) override;
     void play_file(const char* path, float volume, float pitch) override;

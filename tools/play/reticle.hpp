@@ -8,8 +8,31 @@
 #include <cstdint>
 
 #include "assets/asset_decode.hpp"
+#include "physics/pmath.hpp"
 
 namespace sh::play {
+
+// Where a head-locked reticle sits in an eye's view: the NDC centre dir_eye (eye space, -z forward) projects
+// to and the NDC half extents for tangent tan_radius; tan_* are the eye's half-FOV tangents. Invisible behind
+// the eye or far outside it. Straight ahead (0, 0, -1) centres it.
+struct ReticlePlacement {
+    float cx = 0, cy = 0, hx = 0, hy = 0;
+    bool visible = false;
+};
+inline ReticlePlacement reticle_placement(phys::Vec3 dir_eye, float tan_left, float tan_right, float tan_up, float tan_down,
+                                          float tan_radius) {
+    ReticlePlacement p;
+    if (!(dir_eye.z < -0.2f)) return p;  // behind the eye, or past ~78 degrees to the side
+    const float tx = dir_eye.x / -dir_eye.z, ty = dir_eye.y / -dir_eye.z;
+    p.cx = tx > 0.0f ? tx / tan_right : tx / tan_left;
+    p.cy = ty > 0.0f ? ty / tan_up : ty / tan_down;
+    if (std::abs(p.cx) > 1.15f || std::abs(p.cy) > 1.15f) return p;
+    // One angular radius on every side: average the opposite tangents (the eyes are near-symmetric).
+    p.hx = tan_radius / ((tan_left + tan_right) * 0.5f);
+    p.hy = tan_radius / ((tan_up + tan_down) * 0.5f);
+    p.visible = true;
+    return p;
+}
 
 // True where the reticle is red. (x, y) in units of the outer radius, centre (0, 0).
 inline bool reticle_covers(float x, float y) {

@@ -118,7 +118,7 @@ public:
     bool broke_something = false;  // body +0x47: set on a round body whose contact broke a shape
     bool broken = false;       // body +0x44: set on a body breakage has touched (and on its pieces)
     bool split_piece = false;  // body +0x11d: set on a body breakBody hands to breakBodySplit (unverified use)
-    std::uint32_t f118 = 0;    // body +0x118: copied to pieces; meaning unverified
+    float f118 = 0;          // body +0x118: level time of the last water splash (copied to pieces)
 
     // Body::addShape (the shape is appended) and Body::removeShape without the pair removal (the last
     // shape takes the removed one's slot); see breakage.cpp for the full removal.

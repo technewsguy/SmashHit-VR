@@ -120,12 +120,15 @@ Bytes gunzip(std::span<const std::uint8_t> d) {
 }
 
 MtxTexture parse_mtx(std::span<const std::uint8_t> d) {
-    // File header: kind, payload size (bytes after this 12-byte header), reserved (always 0).
+    // File header: kind, segment 1 size, segment 2 size (both payload bytes after this 12-byte header).
+    // The VR build stores only segment 1 (the half-resolution texture, segment 2 size 0); the Android build
+    // appends a full-resolution copy as segment 2. We always decode segment 1, like the VR build does.
     if (d.size() < 12) throw std::runtime_error("mtx: too small");
     MtxTexture t;
     t.kind = read_u32le(d, 0);
-    if (read_u32le(d, 4) != d.size() - 12) throw std::runtime_error("mtx: payload size mismatch");
-    if (read_u32le(d, 8) != 0) throw std::runtime_error("mtx: unexpected reserved value");
+    const size_t seg1 = read_u32le(d, 4), seg2 = read_u32le(d, 8);
+    if (12 + seg1 + seg2 != d.size()) throw std::runtime_error("mtx: payload size mismatch");
+    const size_t seg1_end = 12 + seg1;
 
     int jw = 0, jh = 0, jc = 0;
     auto jpeg_info = [&](std::span<const std::uint8_t> j) {
@@ -135,7 +138,7 @@ MtxTexture parse_mtx(std::span<const std::uint8_t> d) {
     };
 
     if (t.kind == 0) {
-        t.jpeg = d.subspan(12);
+        t.jpeg = d.subspan(12, seg1);
         jpeg_info(t.jpeg);
         t.width = jw;
         t.height = jh;
@@ -143,25 +146,38 @@ MtxTexture parse_mtx(std::span<const std::uint8_t> d) {
     }
     if (t.kind != 1) throw std::runtime_error("mtx: unknown kind " + std::to_string(t.kind));
 
-    // Kind 1: image header (always 1 in the data), width, height, JPEG size; JPEG; alpha size; zlib alpha.
+    // Kind 1 segment 1: image header (always 1 in the data), width, height, JPEG size; JPEG; alpha size; zlib alpha.
     if (read_u32le(d, 12) != 1) throw std::runtime_error("mtx: unexpected image header value");
     t.width = static_cast<int>(read_u32le(d, 16));
     t.height = static_cast<int>(read_u32le(d, 20));
     const size_t jpeg_size = read_u32le(d, 24);
-    if (28 + jpeg_size + 4 > d.size()) throw std::runtime_error("mtx: JPEG size out of range");
+    if (28 + jpeg_size + 4 > seg1_end) throw std::runtime_error("mtx: JPEG size out of range");
     t.jpeg = d.subspan(28, jpeg_size);
     jpeg_info(t.jpeg);
     if (jw != t.width || jh != t.height) throw std::runtime_error("mtx: JPEG size differs from header");
 
     const size_t alpha_off = 28 + jpeg_size + 4;
     const size_t alpha_size = read_u32le(d, 28 + jpeg_size);
-    if (alpha_off + alpha_size != d.size()) throw std::runtime_error("mtx: alpha stream does not end the file");
+    if (alpha_off + alpha_size != seg1_end) throw std::runtime_error("mtx: alpha stream does not end the segment");
     t.alpha = inflate_zlib(d.subspan(alpha_off, alpha_size));
     if (t.alpha.size() != size_t(t.width) * size_t(t.height)) throw std::runtime_error("mtx: alpha plane size mismatch");
     return t;
 }
 
+Image decode_png_rgba(std::span<const std::uint8_t> file) {
+    int w = 0, h = 0, c = 0;
+    stbi_uc* rgba = stbi_load_from_memory(file.data(), static_cast<int>(file.size()), &w, &h, &c, 4);
+    if (!rgba) throw std::runtime_error(std::string("png: decode failed: ") + stbi_failure_reason());
+    Image img{w, h, 4, Bytes(rgba, rgba + size_t(w) * size_t(h) * 4)};
+    stbi_image_free(rgba);
+    return img;
+}
+
 Image decode_mtx_rgba(std::span<const std::uint8_t> file) {
+    // A plain PNG stored under the bare texture name (a modded build does this for its mode menu).
+    if (file.size() > 8 && file[0] == 0x89 && file[1] == 'P' && file[2] == 'N' && file[3] == 'G' &&
+        file[4] == 0x0d && file[5] == 0x0a && file[6] == 0x1a && file[7] == 0x0a)
+        return decode_png_rgba(file);
     const MtxTexture t = parse_mtx(file);
     int w = 0, h = 0, c = 0;
     stbi_uc* rgb = stbi_load_from_memory(t.jpeg.data(), static_cast<int>(t.jpeg.size()), &w, &h, &c, 3);

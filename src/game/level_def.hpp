@@ -25,7 +25,7 @@ struct LevelLoadOptions {
 };
 
 // Level::loadLevel: appends the level's rooms to `rooms`. A room whose type contains "boss" is skipped unless
-// allowed (its length still counts towards the total). In the campaign, for level indices below 12 whose
+// allowed (its length still counts towards the total). In the campaign (all but the endless levels), when the
 // lengths do not add up to 1000, the rooms this call added get length * (1000 / total) truncated, the last one
 // the rest of 1000. Malformed XML or another root element adds nothing.
 void load_level(std::vector<RoomDef>& rooms, int level, const std::string& xml, const LevelLoadOptions& options);

@@ -10,7 +10,7 @@ namespace sh::game {
 namespace {
 
 bool valid_mode(int mode) { return mode >= 0 && mode < PlayerRecords::kModes; }
-bool valid_checkpoint(int c) { return c >= 1 && c <= 12; }
+bool valid_checkpoint(int c) { return c >= 1; }
 
 }  // namespace
 
@@ -56,13 +56,15 @@ std::string PlayerStats::get(const std::string& key) const {
 
 std::pair<int, int> PlayerRecords::high_score(int mode, int checkpoint) const {
     if (!valid_mode(mode) || !valid_checkpoint(checkpoint)) return {0, 0};
-    return {balls[mode][checkpoint], streak[mode][checkpoint]};
+    const auto it = checkpoints[mode].find(checkpoint);
+    return it == checkpoints[mode].end() ? std::pair<int, int>{0, 0} : it->second;
 }
 
 void PlayerRecords::report_checkpoint(int mode, int checkpoint, int ball_count, int streak_count) {
     if (!valid_mode(mode) || !valid_checkpoint(checkpoint)) return;
-    balls[mode][checkpoint] = std::max(balls[mode][checkpoint], ball_count);
-    streak[mode][checkpoint] = std::max(streak[mode][checkpoint], streak_count);
+    std::pair<int, int>& saved = checkpoints[mode][checkpoint];
+    saved.first = std::max(saved.first, ball_count);
+    saved.second = std::max(saved.second, streak_count);
 }
 
 void PlayerRecords::load_checkpoint(int mode, int checkpoint, int& ball_count, int& streak_count) const {
@@ -70,7 +72,8 @@ void PlayerRecords::load_checkpoint(int mode, int checkpoint, int& ball_count, i
         ball_count = 25, streak_count = 0;
         return;
     }
-    ball_count = balls[mode][checkpoint], streak_count = streak[mode][checkpoint];
+    const auto saved = high_score(mode, checkpoint);
+    ball_count = saved.first, streak_count = saved.second;
 }
 
 void PlayerRecords::report_score(int mode, int score) {
@@ -87,8 +90,8 @@ std::string PlayerRecords::serialize() const {
     out << "aim " << (aim == Aim::kHead ? "head" : aim == Aim::kGearVr ? "gearvr" : "hand") << "\n";
     for (int m = 0; m < kModes; ++m) {
         out << "mode " << m << " score " << best_score[m] << "\n";
-        for (int c = 1; c < kCheckpoints; ++c)
-            if (balls[m][c] || streak[m][c]) out << c << " " << balls[m][c] << " " << streak[m][c] << "\n";
+        for (const auto& [c, saved] : checkpoints[m])
+            if (saved.first || saved.second) out << c << " " << saved.first << " " << saved.second << "\n";
         for (const auto& kv : stats[m].values) out << "stat " << kv.first << " " << stats[m].get(kv.first) << "\n";
     }
     return out.str();
@@ -133,7 +136,7 @@ bool PlayerRecords::parse(const std::string& text) {
         const int c = std::atoi(word.c_str());
         int b = 0, s = 0;
         if (!(in >> b >> s) || !valid_mode(mode) || !valid_checkpoint(c)) return false;
-        r.balls[mode][c] = b, r.streak[mode][c] = s;
+        r.checkpoints[mode][c] = {b, s};
     }
     *this = r;
     return true;

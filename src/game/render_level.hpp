@@ -119,6 +119,9 @@ void button_sprites(const Level& level, std::vector<SpriteVertex>& sprites);
 // in player mode 2.
 void decal_sprites(const Room& room, phys::Vec3 camera, int player_mode, std::vector<SpriteVertex>& sprites,
                    std::vector<SpriteVertex>& doors);
+// The obstacles' mgBodyDecal sprites (the boss glow): each live obstacle's decals in world space, oriented by
+// the body, on the sprite sheet's 8x8 grid (cell 0 and up join `sprites`).
+void body_decals(const Room& room, phys::Vec3 camera, std::vector<SpriteVertex>& sprites);
 
 // RenderLevel::drawObstacleScore for each live obstacle of the room: an obstacle with a score that is not cleared
 // shows a glow (cell 21, half size 0.8, alpha 0.6) at its mgGlow point moved 0.5 towards the camera; one cleared for

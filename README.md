@@ -18,7 +18,14 @@ You need:
 
 Steps:
 1. Download the zip from [Releases](../../releases) and extract it to a folder.
-2. Copy your APK into that folder and rename it `game.apk`.
+2. Copy your Gear VR APK into that folder and rename it `game_vr.apk`.
+   Optional: also copy a Smash Hit Android APK there as `game_android.apk`. By default (`--launch-mode append`)
+   SmashHit-VR layers it under the VR build in flight — the VR build plus the assets it lacks, with missing
+   rooms spliced into its levels — so no patched APK is needed. `--launch-mode overwrite` instead takes the
+   gameplay (levels, segments, the mode menu) from the Android build over the VR shell, which is how custom
+   segments from modded versions play; `--launch-mode vr` is the VR build alone. With only `game_vr.apk`
+   present the game starts in vr mode. `--unlock` makes every checkpoint selectable in the menu without
+   changing the saved records.
 3. Optional: double-click **Add to Steam.bat** to add **Smash Hit VR** to Steam and SteamVR (see below).
 4. Start your VR software, then play **Smash Hit VR** from Steam, or double-click `SmashHit-VR.exe`. It starts in your
    headset, or in a window if no VR runtime is ready.
@@ -26,13 +33,13 @@ Steps:
 Windows may show "Windows protected your PC" because the program isn't code-signed. To run it, choose **More info**,
 then **Run anyway**.
 
-To always play in a window, run `SmashHit-VR.exe game.apk` from a terminal in that folder.
+To always play in a window, run `SmashHit-VR.exe --render-mode desktop` from a terminal in that folder.
 
 ### Add to Steam
 
 **Add to Steam.bat** adds **Smash Hit VR** to your Steam library as a non-Steam game, with "Include in VR Library" on,
 so it also shows in SteamVR's library. Its cover, banner, background, logo and icon are made on your PC from your
-`game.apk`: real frames of the game rendered by SmashHit-VR with the game's own logo on them. No game art ships with
+`game_vr.apk`: real frames of the game rendered by SmashHit-VR with the game's own logo on them. No game art ships with
 SmashHit-VR, so run it after copying in your APK. A game window opens briefly a few times while the pictures are
 made, and Steam closes and restarts while the entry is added.
 
@@ -53,7 +60,8 @@ keep it up to date:
   scoop install vrmods/smashhit-vr
   ```
 
-Then copy your APK into the install folder as `game.apk`. The install shows the exact path, normally
+Then copy your Gear VR APK into the install folder as `game_vr.apk` (and an Android APK as `game_android.apk`
+for the default append mode). The install shows the exact path, normally
 `%USERPROFILE%\scoop\apps\smashhit-vr\current`. Run **Smash Hit VR - Add to Steam** from the Start menu, or start
 **Smash Hit VR** from the Start menu. Your APK is kept when SmashHit-VR updates.
 
@@ -68,7 +76,8 @@ XWayland, and an OpenGL graphics driver. For VR, use SteamVR for Linux or anothe
 
 1. Download `SmashHit-VR-vX.Y.Z-linux-x64.tar.gz` from [Releases](../../releases) and extract it:
    `tar xzf SmashHit-VR-v*-linux-x64.tar.gz`.
-2. Copy your APK into the `SmashHit-VR` folder and rename it `game.apk`.
+2. Copy your Gear VR APK into the `SmashHit-VR` folder and rename it `game_vr.apk`. Optionally also copy an
+   Android APK there as `game_android.apk` for the launch modes described under Play above.
 3. Optional: run `./add-to-steam.sh` to add **Smash Hit VR** to Steam and SteamVR with artwork made from your APK,
    as on Windows. It needs `python3`, and it closes Steam while it edits the library and then starts it again. Run
    `./add-to-steam.sh --remove` to delete the artwork.
@@ -77,7 +86,7 @@ XWayland, and an OpenGL graphics driver. For VR, use SteamVR for Linux or anothe
 5. Start SteamVR, then play **Smash Hit VR** from Steam, or run `./SmashHit-VR`. As on Windows, it starts in your
    headset, or in a window if no VR runtime is ready.
 
-To always play in a window, run `./SmashHit-VR game.apk`. To insist on VR, run `./SmashHit-VR game.apk --vr`.
+To always play in a window, run `./SmashHit-VR --render-mode desktop`. VR remains the default.
 
 If you move the folder, run the two scripts again so Steam and the menu point at the new place. On Linux your progress
 is saved in `~/.local/share/SmashHit-VR/SmashHit-VR`.
@@ -88,11 +97,14 @@ is saved in `~/.local/share/SmashHit-VR/SmashHit-VR`.
 |---|---|---|
 | Throw a ball, click menus | Trigger | Left click |
 | Rapid fire, during the green power-up | Hold the trigger | Hold left click |
-| Back, pause; quit from the main menu | B or menu button | Esc |
-| Recentre the view | Thumbstick or trackpad click, or C on the keyboard | Not needed |
-| Switch the aiming mode | A or X (grip on Vive and Windows MR), or G on the keyboard | Not needed |
+| Back, pause; quit from the main menu | B or menu button | Esc or Q |
+| Recentre the view | Thumbstick or trackpad click, or C on the keyboard | C, in mouse-look aiming |
+| Switch the aiming mode | A or X (grip on Vive and Windows MR), or G on the keyboard | G switches between pointer aiming and mouse-look aiming |
+| Restart from the current checkpoint | - | R |
+| Restart from the current room | - | Shift+R |
+| Cycle checkpoints | - | Up/Down arrows; Shift+Up/Shift+Down cycles rooms |
 
-The button cycles through three aiming modes, with a short buzz each time:
+In VR, the button cycles through three aiming modes, with a short buzz each time:
 
 1. **Hand** (the default): aim and pick menu items with the controller, shown by a red reticle.
 2. **Head**: aim and pick by looking, with the red reticle where you look. Either trigger throws.
@@ -100,6 +112,13 @@ The button cycles through three aiming modes, with a short buzz each time:
    still shows in the menus and the pause menu.
 
 Your choice is remembered.
+
+In a window, aiming is at the pointer by default. Press **G** for **mouse-look** aiming: moving the mouse turns
+the camera, the cursor is locked in the window and hidden, and a red reticle at the centre of the screen shows
+where the balls go, as with head aiming in VR. Press **G** again to return to pointer aiming; the camera
+recentres as you switch. Mouse-look is never the starting mode, and it is a level mode only: it cannot be
+switched on in the menus. Esc's pause menu frees the cursor while it is open, and mouse-look returns on
+resume with the camera where you left it; pausing with **S** keeps mouse-look on, so the camera still turns.
 
 ## Game modes
 

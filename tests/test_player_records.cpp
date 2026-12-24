@@ -54,13 +54,18 @@ int main() {
     check(balls == 40 && streak == 5, "loadCheckpoint gives them back");
     r.report_score(3, 1234);
     r.current_mode = 3;
+    // A build with more than twelve checkpoints keeps them all; there is no count cap.
+    r.report_checkpoint(1, 20, 33, 4);
+    check(r.high_score(1, 20) == std::pair<int, int>{33, 4}, "checkpoint 20 is kept like the first twelve");
+    check(r.high_score(1, 999) == std::pair<int, int>{0, 0}, "an unreached checkpoint reads 0");
 
     sh::game::PlayerRecords back;
     check(back.parse(r.serialize()), "round trip parses");
-    check(back.current_mode == 3 && back.best_score[3] == 1234 && back.balls[1][3] == 40 && back.streak[1][3] == 5,
+    check(back.current_mode == 3 && back.best_score[3] == 1234 && back.high_score(1, 3) == std::pair<int, int>{40, 5} &&
+              back.high_score(1, 20) == std::pair<int, int>{33, 4},
           "round trip keeps mode, scores and checkpoints");
     check(back.parse("shattervr-records 1\nmode 1 score 7\n2 30 1\n") && back.current_mode == 1 &&
-              back.balls[1][2] == 30,
+              back.high_score(1, 2) == std::pair<int, int>{30, 1},
           "files without a current line: mode 1");
     check(!back.parse("shattervr-records 1\ncurrent 9\n"), "bad mode rejected");
 

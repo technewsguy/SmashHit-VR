@@ -100,24 +100,95 @@ void Viewport::set_camera_rot(phys::Quat q) {
     update_modelview();
 }
 
+void Viewport::set_mode_pixel(float a, float b) {
+    near_plane = a, far_plane = b;  // +0x24, +0x28 (the pixel cases below read f14/f18 instead, as in the original)
+    mode = kPixel;
+    update_projection();
+    update_modelview();
+}
+
+void Viewport::set_mode_pixel_flipped(float a, float b) {
+    near_plane = a, far_plane = b;
+    mode = kPixelFlipped;
+    update_projection();
+    update_modelview();
+}
+
+void Viewport::set_mode_ortho() {
+    mode = kOrtho;
+    update_projection();
+    update_modelview();
+}
+
+void Viewport::set_mode_2d(float half_width, float nearp, float farp) {
+    fov = half_width, near_plane = nearp, far_plane = farp;  // +0x20, +0x24, +0x28
+    mode = k2D;
+    update_projection();
+    update_modelview();
+}
+
 void Viewport::update_projection() {
-    if (mode != k3D) return;  // the flat modes (pixel, ortho, 2D) are not ported
-    const float t = std::tan((fov * 3.14159274f) / 360.0f);
-    const float fx = near_plane * t;
-    float a = 1.0f;
-    if (y0 != y1 && x0 != x1) a = aspect != 0.0f ? aspect : static_cast<float>(x1 - x0) / static_cast<float>(y1 - y0);
-    const float fy = fx / a;
-    if (fx == 0.0f || fy == 0.0f) return;
     float* p = projection.m;
-    const float n2 = near_plane + near_plane, f = far_plane;
-    p[1] = p[2] = p[3] = p[4] = p[6] = p[7] = p[12] = p[13] = p[15] = 0.0f;
-    p[11] = -1.0f;
-    p[10] = (-f - near_plane) / (f - near_plane);
-    p[14] = -(n2 * f) / (f - near_plane);
-    p[8] = (fx - fx) / (fx + fx);
-    p[0] = n2 / (fx + fx);
-    p[5] = n2 / (fy + fy);
-    p[9] = (fy - fy) / (fy + fy);
+    const float w = static_cast<float>(x1 - x0), h = static_cast<float>(y1 - y0);
+    const float cs = std::cos(f18), sn = std::sin(f18);
+    switch (mode) {
+        case kPixel:
+        case kPixelFlipped: {
+            if (w == 0.0f || h == 0.0f) return;
+            for (float& v : projection.m) v = 0.0f;
+            p[0] = 2.0f / w;
+            p[5] = (mode == kPixel ? -2.0f : 2.0f) / h;
+            p[8] = (2.0f * f14 * cs) / w;
+            p[9] = ((mode == kPixel ? 2.0f : -2.0f) * f14 * sn) / h;
+            p[10] = 1.0f;
+            p[12] = -1.0f;
+            p[13] = mode == kPixel ? 1.0f : -1.0f;
+            p[15] = 1.0f;
+            return;
+        }
+        case kOrtho: {
+            for (float& v : projection.m) v = 0.0f;
+            p[0] = p[5] = 1.0f;
+            p[8] = f14 * cs;
+            p[9] = -(f14 * sn);
+            p[10] = 1.0f;
+            p[15] = 1.0f;
+            return;
+        }
+        case k2D: {
+            const float half_w = fov * 0.5f;
+            float a = 1.0f;
+            if (x0 != x1 && y0 != y1) a = aspect != 0.0f ? aspect : w / h;
+            if (half_w == 0.0f || half_w / a == 0.0f) return;
+            for (float& v : projection.m) v = 0.0f;
+            p[0] = 1.0f / half_w;
+            p[5] = 1.0f / (half_w / a);
+            p[8] = f14 * cs;
+            p[9] = -(f14 * sn);
+            p[10] = -1.0f / (far_plane - near_plane);
+            p[15] = 1.0f;
+            return;
+        }
+        case k3D: {
+            const float t = std::tan((fov * 3.14159274f) / 360.0f);
+            const float fx = near_plane * t;
+            float a = 1.0f;
+            if (y0 != y1 && x0 != x1) a = aspect != 0.0f ? aspect : w / h;
+            const float fy = fx / a;
+            if (fx == 0.0f || fy == 0.0f) return;
+            const float n2 = near_plane + near_plane, f = far_plane;
+            p[1] = p[2] = p[3] = p[4] = p[6] = p[7] = p[12] = p[13] = p[15] = 0.0f;
+            p[11] = -1.0f;
+            p[10] = (-f - near_plane) / (f - near_plane);
+            p[14] = -(n2 * f) / (f - near_plane);
+            p[8] = (fx - fx) / (fx + fx);
+            p[0] = n2 / (fx + fx);
+            p[5] = n2 / (fy + fy);
+            p[9] = (fy - fy) / (fy + fy);
+            return;
+        }
+        default: return;  // off-axis builds its projection in setModeOffAxis, untouched here
+    }
 }
 
 void Viewport::update_modelview() {

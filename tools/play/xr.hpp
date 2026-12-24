@@ -1,6 +1,6 @@
 #pragma once
 
-// sh_play's OpenXR side (--vr): an OpenGL session on the window's context, one swapchain per eye with a depth/stencil
+// sh_play's OpenXR side: an OpenGL session on the window's context, one swapchain per eye with a depth/stencil
 // buffer of our own, the head and both hands' aim poses in the LOCAL space (origin where the head started, -z ahead,
 // y up, metres), and two actions: "throw" (trigger / select) and "back" (menu / B). The game turns these into its
 // own inputs; nothing here knows about the game.

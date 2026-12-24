@@ -1,5 +1,5 @@
 # Adds "Smash Hit VR" to the Steam library as a non-Steam game with "Include in VR Library" on (so it is in
-# SteamVR's library too), with artwork made from YOUR game.apk: the cover, banner and background are frames of the game
+# SteamVR's library too), with artwork made from YOUR game_vr.apk: the cover, banner and background are frames of the game
 # rendered by SmashHit-VR.exe with the game's own logo on them, plus the logo and the app icon. No game art ships with
 # SmashHit-VR; it is made on your PC from your APK.
 # Steam must be closed while its shortcut list is edited: this script closes Steam and starts it again.
@@ -14,7 +14,7 @@ $here = $PSScriptRoot
 $appDir = Split-Path $here -Parent
 if ((Split-Path $appDir -Leaf) -eq 'smashhit-vr' -and (Test-Path (Join-Path $appDir 'current\SmashHit-VR.exe'))) { $here = Join-Path $appDir 'current' }
 $exe = Join-Path $here 'SmashHit-VR.exe'
-$apk = Join-Path $here 'game.apk'
+$apk = Join-Path $here 'game_vr.apk'
 $art = Join-Path $env:APPDATA 'SmashHit-VR\steam-art'
 
 if ($SteamDir) { $steam = $SteamDir; $steamExe = $null; $user = $null }
@@ -45,7 +45,7 @@ function Invoke-Game([string[]]$arguments) {
     if ($p.ExitCode -ne 0) { throw "SmashHit-VR.exe $($arguments[1]) failed (exit code $($p.ExitCode))." }
 }
 New-Item -ItemType Directory -Force $art | Out-Null
-Write-Host 'Making the artwork from your game.apk (a game window opens briefly a few times)...'
+Write-Host 'Making the artwork from your game_vr.apk (a game window opens briefly a few times)...'
 Invoke-Game @($apk, '--export-art', $art)
 # The night room of the first level: the cover (600x900), the banner (920x430) and the background (1920x620).
 $shots = [ordered]@{ capsule = '600x900'; header = '920x430'; hero = '1920x620' }

@@ -16,8 +16,12 @@ struct DisplayInput {
     int eye = 0;                      // Game +0x234: 0 left (minus the eye offset), else right (plus)
     phys::Vec3 level_camera{0, 1, 0}; // Level +0xec
     phys::Quat level_roll;            // Level +0xf8
+    phys::Vec3 own_camera{0, 1, 0};   // game state 4's own camera (Game +0x1ec): pos at +0x28, quat at +0x54
+    phys::Quat own_rotation{0, 0, 0, 1};
     float level_time = 0;             // Level +0xd8 (the shake's wobble)
     float dt = 1.0f / 60.0f;          // Game +0x100
+    float pov = 0.0f;                 // ours (sh_play --pov): horizontal field of view in degrees, overriding the
+                                      // wide/narrow target; 0 keeps the original's 90 (wide) or 60
     float edit_zoom = 0;              // the level's "editZoom" property (toFloat)
     float edit_pan[2] = {};           // the level's "editPan" property, two words
 };
@@ -25,9 +29,11 @@ struct DisplayInput {
 class Display {
 public:
     explicit Display(Rand48& rng) : rng_(&rng) {}
-    void set_geometry(int w, int h);    // Display::setGeometry (the main viewport's part)
-    void update(const DisplayInput& in);  // Display::update (game states other than 4)
+    void set_geometry(int w, int h);    // Display::setGeometry
+    void update(const DisplayInput& in);  // Display::update
     phys::Vec3 pixel_to_world_dir(float px, float py) const;  // Display::pixelToWorldDir
+    // Display::worldToGui: the world point through the main viewport, then back through the GUI viewport.
+    phys::Vec3 world_to_gui(phys::Vec3 p) const;
     // Display::enterMenuMode's GUI viewport (the loading screen's world pass): the main viewport, then translate
     // (0, 4, 0), rotate pi/2 about +y, scale (0.029, -0.029, 1), translate (-1024, -768, 0). GUI points with a depth
     // (mgSetZ) go through it with project (Display::guiToPixel).
@@ -35,6 +41,9 @@ public:
 
     int width = 0, height = 0;          // +0, +4
     Viewport main_view;                 // +8: the main 3D viewport
+    Viewport gui_view;                  // +0x180: the pixel/GUI viewport (in the playing update, the VR eye viewport)
+    Viewport pixel_view;                // +0x470: the pixel viewport
+    Viewport ortho_view;                // +0x5e8: fullscreen quads (the DOF passes)
     float edit_zoom = 1;                // +0x828
     float edit_pan[2] = {};             // +0x82c
     phys::Vec3 position;                // +0x834
@@ -44,7 +53,7 @@ public:
     float fov = 0, fov_target = 0;      // +0x85c, +0x860
     phys::Vec3 corners[4];              // +0x874: the view rays through the four screen corners, divided by -z
     float shake = 0;                    // +0x8cc: set by a crash (at least 1), at most 2, counts down by dt
-    // This update's shake as applied above (position += offset, rotation = roll about z by -roll first); sh_play --vr
+    // This update's shake as applied above (position += offset, rotation = roll about z by -roll first)
     // puts it on the headset's eyes.
     phys::Vec3 shake_offset;
     float shake_roll = 0;

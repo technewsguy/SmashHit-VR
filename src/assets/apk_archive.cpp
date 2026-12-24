@@ -27,6 +27,9 @@ ApkArchive::ApkArchive(const std::filesystem::path& path) : impl_(std::make_uniq
     }
 }
 
+ApkArchive::ApkArchive(ApkArchive&&) = default;
+ApkArchive& ApkArchive::operator=(ApkArchive&&) = default;
+
 ApkArchive::~ApkArchive() { mz_zip_reader_end(&impl_->zip); }
 
 const ApkArchive::Entry* ApkArchive::find(std::string_view name) const {

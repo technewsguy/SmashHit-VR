@@ -5,6 +5,7 @@
 #include "physics/collision.hpp"
 #include "physics/physics_world.hpp"
 #include "physics/qi_rotate.hpp"
+#include "modded/kn_bindings.hpp"
 #include "script/material_table.hpp"
 
 #include <algorithm>
@@ -49,7 +50,8 @@ const std::vector<std::string>& level_binding_names() {
         "mgSpeedMultiplier", "mgMusic", "mgReverb", "mgLowPass", "mgEcho", "mgBoxOverlap", "mgObstacle",
         "mgPowerUp", "mgFogColor", "mgGravity", "mgGetTimeStep", "mgSetDifficulty", "mgSetRotation",
         "mgParticles", "mgGetGravity", "mgGet", "mgSet", "mgObstacleTime", "mgBodyPointToWorld",
-        "mgBodyVecToWorld", "mgHasBoss", "mgIsClosestBoss", "mgBodyDecal"};
+        "mgBodyVecToWorld", "mgHasBoss", "mgIsClosestBoss", "mgBodyDecal", "knDbGet", "knDbSet", "knDbHas", "knInclude",
+        "knGetBalls", "knGetStreak", "knSetStreak", "knLevelAddScore", "knSetNoclip"};
     return names;
 }
 
@@ -587,6 +589,23 @@ void LevelScript::register_bindings() {
         obstacle_.state->cleared = level_->time;
         if (obstacle_.state->score > 0 && level_->on_clear) level_->on_clear(*obstacle_.state, obstacle_.id);
     };
+    fns["mgBodyDecal"] = [this](const ScriptArgs& a, ScriptRet&) {
+        // (body, cell, size x, size y, x, y, z, rx, ry, rz): a sprite on a body. Kept in body space (and as a
+        // world snapshot) so the renderer can resolve it against the body's pose at render time, like the
+        // original's draw-time addSprite; a stale snapshot lags the body by a step and sinks into its glass.
+        phys::RigidBody* b = level_->handles.get<phys::RigidBody>(a.as_handle(0));
+        if (!b || !obstacle_.state) return;
+        BodyDecal d;
+        d.cell = a.as_int(1);
+        d.size[0] = a.as_float(2), d.size[1] = a.as_float(3);
+        d.body = b;
+        d.local_pos = {a.as_float(4), a.as_float(5), a.as_float(6)};
+        d.local_rot = euler(a.as_float(7), a.as_float(8), a.as_float(9));
+        d.pos = phys::qi_transform(b->position, b->rotation, d.local_pos);
+        d.rot = qmul(b->rotation, d.local_rot);
+        obstacle_.state->decals.push_back(d);
+    };
+    register_kn_level_bindings(fns, *level_, host_);  // a modded build's kn* natives (src/modded/kn_bindings)
     fns["mgCreateSound"] = [this](const ScriptArgs& a, ScriptRet& r) {
         // ResMan::acquireSound(name), kept in the script's list; returns its index.
         sounds.push_back(a.as_string(0));
@@ -618,6 +637,16 @@ void LevelScript::register_bindings() {
         const phys::ButtonEntity* b = level_->handles.get<phys::ButtonEntity>(a.as_handle(0));
         const bool edge = a.size() > 1 && a.as_bool(1);
         r.add_bool(b && (edge ? b->down && !b->was_down : b->down));
+    };
+    fns["mgIsButtonUp"] = [this](const ScriptArgs& a, ScriptRet& r) {  // (button [, just released])
+        const phys::ButtonEntity* b = level_->handles.get<phys::ButtonEntity>(a.as_handle(0));
+        const bool edge = a.size() > 1 && a.as_bool(1);
+        r.add_bool(b && (edge ? b->was_down && !b->down : !b->down));
+    };
+    fns["mgPowerUp"] = [this](const ScriptArgs& a, ScriptRet&) {  // (type, x, y, z): Room::createPowerUp, raw position
+        if (level_->create_powerup)
+            level_->create_powerup(a.as_string(0), {a.as_float(1), a.as_float(2), a.as_float(3)},
+                                   obstacle_.entities, obstacle_.id);
     };
     fns["mgLaser"] = [this](const ScriptArgs& a, ScriptRet&) {  // (x, y, z, dx, dy, dz) in the obstacle's frame
         const Vec3 from = phys::qi_transform(obstacle_.position, obstacle_.rotation, {a.as_float(0), a.as_float(1), a.as_float(2)});

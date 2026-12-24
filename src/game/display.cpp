@@ -9,7 +9,17 @@ namespace sh::game {
 void Display::set_geometry(int w, int h) {
     width = w, height = h;
     main_view.init(0, 0, w, h);
-    // (The pixel, GUI and ortho viewports, the reflection FBO and the gui size properties are not ported.)
+    gui_view.init(0, 0, w, h);
+    pixel_view.init(0, 0, w, h);
+    ortho_view.init(0, 0, w, h);
+    gui_view.set_mode_pixel(0.0f, 0.0f);
+    pixel_view.set_mode_pixel(0.0f, 0.0f);
+    ortho_view.set_mode_ortho();
+    // GUI space is 2048 x 1536 (the 4:3 layout square), centred vertically in the window.
+    gui_view.translate({0.0f, (static_cast<float>(h) - static_cast<float>(w) / 1.3333334f) * 0.5f, 0.0f});
+    gui_view.scale({static_cast<float>(w) / 2048.0f, static_cast<float>(w) / 2048.0f, 1.0f});
+    pixel_view.scale({1.0f, static_cast<float>(h) * 2.0f / 1536.0f, 1.0f});
+    // (The Display's own quarter-size FBO at +0x8a4 has no known use; the render FBOs live in the tool.)
 }
 
 float Display::eased_fov() {
@@ -37,9 +47,14 @@ void Display::update(const DisplayInput& in) {
     shake_offset = {0, 0, 0}, shake_roll = 0.0f;
     edit_zoom = in.edit_zoom;
     edit_pan[0] = in.edit_pan[0], edit_pan[1] = in.edit_pan[1];
-    // (Game state 4, a camera of its own, is not ported.)
-    position = in.level_camera;
-    rotation = phys::qi_mul(in.level_roll, in.camera_rotation);
+    // Game state 4: the camera is its own object (copied straight, no smoothing or eye split).
+    if (in.game_state == 4) {
+        position = in.own_camera;
+        rotation = in.own_rotation;
+    } else {
+        position = in.level_camera;
+        rotation = phys::qi_mul(in.level_roll, in.camera_rotation);
+    }
     if (!ease_table_ready_) {  // the 1024-step ease curve, made once
         float v = 0.0f, d = 0.0f;
         for (float& e : ease_table_) {
@@ -50,15 +65,19 @@ void Display::update(const DisplayInput& in) {
         ease_table_ready_ = true;
     }
     fov = eased_fov();
-    fov_target = wide_fov ? 90.0f : 60.0f;
+    fov_target = in.pov > 0.0f ? in.pov : (wide_fov ? 90.0f : 60.0f);
     fov_ease = 0, fov_duration = 0.0f, fov_elapsed = 0.0f;
-    rotation = in.game_state == 3 ? phys::qi_mul(in.level_roll, in.camera_rotation) : in.camera_rotation;
-    // This eye's half of the 6.5 cm eye distance, along the view's x axis.
-    const float k = 0.0325f;
-    const phys::Vec3 off = phys::qi_rotate(rotation, {1.0f * k, 0.0f * k, 0.0f * k});
-    if (in.eye == 0) position = {position.x - off.x, position.y - off.y, position.z - off.z};
-    else position = {position.x + off.x, position.y + off.y, position.z + off.z};
-    // (The GUI viewport at +0x180 is not ported.)
+    if (in.game_state == 3) rotation = phys::qi_mul(in.level_roll, in.camera_rotation);
+    else if (in.game_state != 4) rotation = in.camera_rotation;
+    if (in.game_state != 4) {  // (state 4 keeps its whole camera; no eye split)
+        // This eye's half of the 6.5 cm eye distance, along the view's x axis.
+        const float k = 0.0325f;
+        const phys::Vec3 off = phys::qi_rotate(rotation, {1.0f * k, 0.0f * k, 0.0f * k});
+        if (in.eye == 0) position = {position.x - off.x, position.y - off.y, position.z - off.z};
+        else position = {position.x + off.x, position.y + off.y, position.z + off.z};
+    }
+    // The GUI viewport at +0x180 becomes the eye's offset 3D viewport here in the original (scale 0.004,
+    // translate -1024,-768): the tool builds its GUI matrix itself, so only its setGeometry form is kept above.
 
     // The crash shake: a wobble and two random draws, scaled by the frame time; a roll by the same x offset.
     if (shake > 0.0f) {
@@ -98,6 +117,12 @@ void Display::update(const DisplayInput& in) {
         const float nz = -c.z;
         c = {c.x / nz, c.y / nz, c.z / nz};
     }
+}
+
+phys::Vec3 Display::world_to_gui(phys::Vec3 p) const {
+    const phys::Vec3 pixel = main_view.project(p);
+    const phys::Vec3 gui = gui_view.unproject(pixel);
+    return {gui.x, gui.y, gui.z};
 }
 
 phys::Vec3 Display::pixel_to_world_dir(float px, float py) const {
